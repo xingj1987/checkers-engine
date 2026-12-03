@@ -1,0 +1,1 @@
+{"description":"English draughts checkers engine with alpha-beta AI and a playable web UI","license":"MIT","main":"engine.js","name":"checkers-engine","scripts":{"selfplay":"node test/selfplay.js","start":"npx serve .","test":"node test/rules.test.js"},"version":"1.0.0"}
