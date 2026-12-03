@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Checkers Engine — Play vs AI</title>
+<style>
+  :root {
+    --bg: #1b1e26;
+    --panel: #262a35;
+    --text: #e8eaf0;
+    --muted: #9aa1b5;
+    --accent: #e0a458;
+    --light-sq: #ecdcb9;
+    --dark-sq: #a5714f;
+    --highlight: #ffd75e;
+    --selected: #7ee08a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column; align-items: center; padding: 20px 12px 40px;
+  }
+  h1 { margin: 4px 0 2px; font-size: 26px; }
+  .sub { color: var(--muted); margin: 0 0 16px; font-size: 14px; }
+  .layout { display: flex; gap: 18px; flex-wrap: wrap; justify-content: center; align-items: flex-start; }
+  .board-wrap { position: relative; }
+  #board {
+    display: grid; grid-template-columns: repeat(8, 1fr);
+    width: min(88vw, 520px); aspect-ratio: 1 / 1;
+    border: 6px solid #4a3423; border-radius: 8px; overflow: hidden;
+    box-shadow: 0 10px 30px rgba(0,0,0,.45);
+  }
+  .sq { position: relative; display: flex; align-items: center; justify-content: center; }
+  .sq.light { background: var(--light-sq); }
+  .sq.dark { background: var(--dark-sq); }
+  .sq.can-move { cursor: pointer; }
+  .sq.can-move::after {
+    content: ""; position: absolute; width: 30%; height: 30%; border-radius: 50%;
+    background: rgba(255, 215, 94, .85); box-shadow: 0 0 0 2px rgba(0,0,0,.25);
+  }
+  .sq.selected { box-shadow: inset 0 0 0 4px var(--selected); }
+  .sq.last-move { box-shadow: inset 0 0 0 4px rgba(255,215,94,.8); }
+  .piece {
+    width: 78%; height: 78%; border-radius: 50%; position: relative; z-index: 1;
+    display: flex; align-items: center; justify-content: center;
+    font-size: clamp(14px, 4vw, 24px); font-weight: 700; user-select: none;
+    box-shadow: 0 3px 6px rgba(0,0,0,.45), inset 0 -3px 6px rgba(0,0,0,.35), inset 0 3px 4px rgba(255,255,255,.25);
+  }
+  .piece.black { background: radial-gradient(circle at 35% 30%, #5a5f6e, #22242c 70%); color: #ffd75e; }
+  .piece.white { background: radial-gradient(circle at 35% 30%, #ffffff, #cfd3dd 70%); color: #b8860b; }
+  .piece.movable { cursor: pointer; outline: 2px dashed rgba(126,224,138,.9); outline-offset: -6px; }
+  .panel {
+    background: var(--panel); border-radius: 10px; padding: 16px;
+    width: min(88vw, 320px); box-shadow: 0 6px 18px rgba(0,0,0,.35);
+  }
+  .panel h2 { margin: 0 0 10px; font-size: 16px; }
+  .row { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+  label { font-size: 13px; color: var(--muted); display: block; margin-bottom: 4px; }
+  select, button {
+    font: inherit; font-size: 14px; border-radius: 6px; border: 1px solid #3a3f4f;
+    background: #313645; color: var(--text); padding: 7px 10px;
+  }
+  button { cursor: pointer; }
+  button:hover { background: #3d4356; }
+  button.primary { background: var(--accent); color: #241a0d; border-color: var(--accent); font-weight: 600; }
+  #status { font-size: 15px; font-weight: 600; margin: 6px 0 2px; min-height: 22px; }
+  #engine-info { font-size: 12px; color: var(--muted); min-height: 16px; margin-bottom: 8px; }
+  .captured { font-size: 13px; color: var(--muted); margin: 2px 0; min-height: 18px; }
+  #moves {
+    max-height: 180px; overflow-y: auto; font-size: 13px; line-height: 1.7;
+    background: #1e222c; border-radius: 6px; padding: 8px 10px; margin-top: 8px;
+    font-variant-numeric: tabular-nums;
+  }
+  #moves .num { color: var(--muted); }
+  .banner {
+    position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+    background: rgba(10,10,14,.55); border-radius: 8px; z-index: 5;
+  }
+  .banner.show { display: flex; }
+  .banner .card {
+    background: var(--panel); padding: 22px 28px; border-radius: 12px; text-align: center;
+    box-shadow: 0 10px 30px rgba(0,0,0,.5);
+  }
+  .banner .card div { font-size: 22px; font-weight: 700; margin-bottom: 12px; }
+  footer { color: var(--muted); font-size: 12px; margin-top: 18px; text-align: center; max-width: 560px; }
+</style>
+</head>
+<body>
+  <h1>Checkers Engine</h1>
+  <p class="sub">English draughts · mandatory captures · multi-jumps · alpha-beta AI</p>
+
+  <div class="layout">
+    <div class="board-wrap">
+      <div id="board"></div>
+      <div class="banner" id="banner">
+        <div class="card">
+          <div id="banner-text"></div>
+          <button class="primary" id="banner-again">Play again</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Game</h2>
+      <div id="status">Black to move</div>
+      <div id="engine-info"></div>
+      <div class="captured" id="cap-black"></div>
+      <div class="captured" id="cap-white"></div>
+
+      <label for="mode">Mode</label>
+      <div class="row">
+        <select id="mode">
+          <option value="ai-black">Play as Black vs AI</option>
+          <option value="ai-white">Play as White vs AI</option>
+          <option value="2p">Two players (local)</option>
+        </select>
+      </div>
+
+      <label for="difficulty">AI difficulty (search depth)</label>
+      <div class="row">
+        <select id="difficulty">
+          <option value="2">Easy · depth 2</option>
+          <option value="4">Medium · depth 4</option>
+          <option value="6" selected>Hard · depth 6</option>
+          <option value="8">Expert · depth 8</option>
+          <option value="10">Master · depth 10</option>
+        </select>
+      </div>
+
+      <div class="row">
+        <button class="primary" id="new-game">New game</button>
+        <button id="undo">Undo</button>
+        <button id="flip">Flip board</button>
+      </div>
+
+      <h2>Moves</h2>
+      <div id="moves"></div>
+    </div>
+  </div>
+
+  <footer>
+    Rules: captures are mandatory and multi-jumps must be completed. A man reaching the far
+    rank is crowned and the turn ends. The side that cannot move loses.
+    Engine: negamax + alpha-beta pruning + transposition table (see engine.js).
+  </footer>
+
+<script src="engine.js"></script>
+<script>
+(function () {
+  "use strict";
+  var C = window.Checkers;
+
+  var boardEl = document.getElementById("board");
+  var statusEl = document.getElementById("status");
+  var infoEl = document.getElementById("engine-info");
+  var movesEl = document.getElementById("moves");
+  var capBlackEl = document.getElementById("cap-black");
+  var capWhiteEl = document.getElementById("cap-white");
+  var modeEl = document.getElementById("mode");
+  var diffEl = document.getElementById("difficulty");
+  var bannerEl = document.getElementById("banner");
+  var bannerTextEl = document.getElementById("banner-text");
+
+  var state = {
+    board: C.initialBoard(),
+    turn: C.BLACK,
+    history: [],        // snapshots {board, turn, notation}
+    selected: -1,       // currently selected square index
+    partialPath: null,  // squares already hopped in an in-progress multi-jump
+    lastMove: null,
+    flipped: false,
+    aiThinking: false,
+    gameOver: false
+  };
+
+  function humanColor() {
+    if (modeEl.value === "ai-black") return C.BLACK;
+    if (modeEl.value === "ai-white") return C.WHITE;
+    return 0; // two players
+  }
+  function isHumanTurn() {
+    var h = humanColor();
+    return h === 0 || state.turn === h;
+  }
+
+  // Candidate full moves consistent with the current selection/partial path.
+  function candidateMoves() {
+    var all = C.legalMoves(state.board, state.turn);
+    if (state.partialPath) {
+      return all.filter(function (m) {
+        if (m.path.length <= state.partialPath.length) return false;
+        for (var i = 0; i < state.partialPath.length; i++) {
+          if (m.path[i] !== state.partialPath[i]) return false;
+        }
+        return true;
+      });
+    }
+    if (state.selected >= 0) {
+      return all.filter(function (m) { return m.path[0] === state.selected; });
+    }
+    return all;
+  }
+
+  function nextSquares() {
+    var cands = candidateMoves();
+    var depth = state.partialPath ? state.partialPath.length : 1;
+    var set = {};
+    cands.forEach(function (m) { set[m.path[depth]] = true; });
+    return Object.keys(set).map(Number);
+  }
+
+  function movablePieces() {
+    if (state.partialPath) return [state.partialPath[state.partialPath.length - 1]];
+    var set = {};
+    C.legalMoves(state.board, state.turn).forEach(function (m) { set[m.path[0]] = true; });
+    return Object.keys(set).map(Number);
+  }
+
+  function displayBoard() {
+    // During a partial multi-jump, show the piece at its current hop square
+    // with already-captured pieces removed.
+    if (!state.partialPath) return state.board;
+    var b = state.board.slice();
+    var piece = b[state.partialPath[0]];
+    b[state.partialPath[0]] = C.EMPTY;
+    var cands = candidateMoves();
+    var caps = cands.length ? cands[0].captures : [];
+    var hopsDone = state.partialPath.length - 1;
+    for (var i = 0; i < hopsDone; i++) b[caps[i]] = C.EMPTY;
+    b[state.partialPath[hopsDone]] = piece;
+    return b;
+  }
+
+  function render() {
+    var disp = displayBoard();
+    var movable = (!state.gameOver && isHumanTurn() && !state.aiThinking) ? movablePieces() : [];
+    var targets = (state.selected >= 0 || state.partialPath) ? nextSquares() : [];
+    var lastFrom = state.lastMove ? state.lastMove.path[0] : -1;
+    var lastTo = state.lastMove ? state.lastMove.path[state.lastMove.path.length - 1] : -1;
+    var selectedSq = state.partialPath ? state.partialPath[state.partialPath.length - 1] : state.selected;
+
+    boardEl.innerHTML = "";
+    for (var vr = 0; vr < 8; vr++) {
+      for (var vc = 0; vc < 8; vc++) {
+        var r = state.flipped ? 7 - vr : vr;
+        var c = state.flipped ? 7 - vc : vc;
+        var idx = C.indexOf(r, c);
+        var sq = document.createElement("div");
+        sq.className = "sq " + ((r + c) % 2 === 0 ? "light" : "dark");
+        if (idx >= 0) {
+          sq.dataset.square = idx;
+          if (idx === selectedSq) sq.classList.add("selected");
+          else if (idx === lastFrom || idx === lastTo) sq.classList.add("last-move");
+          if (targets.indexOf(idx) >= 0) sq.classList.add("can-move");
+          var p = disp[idx];
+          if (p !== C.EMPTY) {
+            var el = document.createElement("div");
+            el.className = "piece " + (C.colorOf(p) === C.BLACK ? "black" : "white");
+            if (movable.indexOf(idx) >= 0) el.classList.add("movable");
+            if (C.isKing(p)) el.textContent = "♛";
+            sq.appendChild(el);
+          }
+          sq.addEventListener("click", onSquareClick);
+        }
+        boardEl.appendChild(sq);
+      }
+    }
+
+    var blackCount = 0, whiteCount = 0;
+    state.board.forEach(function (p) {
+      if (C.colorOf(p) === C.BLACK) blackCount++;
+      else if (C.colorOf(p) === C.WHITE) whiteCount++;
+    });
+    capBlackEl.textContent = "Black pieces: " + blackCount + "  ·  captured by Black: " + (12 - whiteCount);
+    capWhiteEl.textContent = "White pieces: " + whiteCount + "  ·  captured by White: " + (12 - blackCount);
+
+    var html = "";
+    for (var i = 0; i < state.history.length; i += 2) {
+      html += '<span class="num">' + (i / 2 + 1) + '.</span> ' + state.history[i].notation;
+      if (state.history[i + 1]) html += "  " + state.history[i + 1].notation;
+      html += "<br>";
+    }
+    movesEl.innerHTML = html || '<span class="num">No moves yet</span>';
+    movesEl.scrollTop = movesEl.scrollHeight;
+
+    if (!state.gameOver) {
+      var name = state.turn === C.BLACK ? "Black" : "White";
+      var mustCapture = C.legalMoves(state.board, state.turn).some(function (m) { return m.captures.length > 0; });
+      statusEl.textContent = state.aiThinking
+        ? "AI is thinking…"
+        : name + " to move" + (mustCapture ? " — capture is mandatory" : "") +
+          (state.partialPath ? " — keep jumping!" : "");
+    }
+  }
+
+  function commitMove(move) {
+    state.history.push({
+      board: state.board,
+      turn: state.turn,
+      notation: C.moveToString(move)
+    });
+    state.board = C.applyMove(state.board, move);
+    state.lastMove = move;
+    state.selected = -1;
+    state.partialPath = null;
+    state.turn = -state.turn;
+
+    var w = C.winner(state.board, state.turn);
+    if (w !== 0) {
+      state.gameOver = true;
+      var text = (w === C.BLACK ? "Black" : "White") + " wins!";
+      statusEl.textContent = text;
+      bannerTextEl.textContent = text;
+      bannerEl.classList.add("show");
+    }
+    render();
+    maybeAiMove();
+  }
+
+  function onSquareClick(ev) {
+    if (state.gameOver || state.aiThinking || !isHumanTurn()) return;
+    var idx = Number(ev.currentTarget.dataset.square);
+
+    // Clicking a highlighted destination: hop there.
+    if (state.selected >= 0 || state.partialPath) {
+      var targets = nextSquares();
+      if (targets.indexOf(idx) >= 0) {
+        var path = state.partialPath ? state.partialPath.concat([idx]) : [state.selected, idx];
+        var cands = candidateMoves().filter(function (m) {
+          if (m.path.length < path.length) return false;
+          for (var i = 0; i < path.length; i++) if (m.path[i] !== path[i]) return false;
+          return true;
+        });
+        var exact = cands.filter(function (m) { return m.path.length === path.length; });
+        if (exact.length === 1 && cands.length === 1) {
+          commitMove(exact[0]);
+        } else {
+          state.partialPath = path; // mid multi-jump: keep going
+          render();
+        }
+        return;
+      }
+    }
+
+    // Clicking one of the movable pieces selects it.
+    if (movablePieces().indexOf(idx) >= 0 && !state.partialPath) {
+      state.selected = idx;
+      render();
+    } else if (!state.partialPath) {
+      state.selected = -1;
+      render();
+    }
+  }
+
+  function maybeAiMove() {
+    if (state.gameOver || isHumanTurn()) return;
+    state.aiThinking = true;
+    render();
+    setTimeout(function () {
+      var depth = Number(diffEl.value);
+      var timeMs = depth >= 10 ? 4000 : depth >= 8 ? 2000 : 800;
+      var started = Date.now();
+      var res = C.findBestMove(state.board, state.turn, { maxDepth: depth, timeMs: timeMs });
+      var ms = Date.now() - started;
+      state.aiThinking = false;
+      if (res) {
+        infoEl.textContent = "AI: depth " + res.depth + ", score " +
+          (res.score / 100).toFixed(2) + ", " + ms + " ms";
+        commitMove(res.move);
+      } else {
+        render();
+      }
+    }, 60);
+  }
+
+  function newGame() {
+    state.board = C.initialBoard();
+    state.turn = C.BLACK;
+    state.history = [];
+    state.selected = -1;
+    state.partialPath = null;
+    state.lastMove = null;
+    state.gameOver = false;
+    state.aiThinking = false;
+    infoEl.textContent = "";
+    bannerEl.classList.remove("show");
+    render();
+    maybeAiMove();
+  }
+
+  function undo() {
+    if (state.aiThinking || !state.history.length) return;
+    var steps = humanColor() === 0 ? 1 : 2; // vs AI: take back a full round
+    var target = null;
+    while (steps-- > 0 && state.history.length) target = state.history.pop();
+    if (!target) return;
+    state.board = target.board;
+    state.turn = target.turn;
+    state.selected = -1;
+    state.partialPath = null;
+    state.lastMove = null;
+    state.gameOver = false;
+    bannerEl.classList.remove("show");
+    render();
+  }
+
+  document.getElementById("new-game").addEventListener("click", newGame);
+  document.getElementById("banner-again").addEventListener("click", newGame);
+  document.getElementById("undo").addEventListener("click", undo);
+  document.getElementById("flip").addEventListener("click", function () {
+    state.flipped = !state.flipped;
+    render();
+  });
+  modeEl.addEventListener("change", newGame);
+  diffEl.addEventListener("change", function () { infoEl.textContent = ""; });
+
+  newGame();
+})();
+</script>
+</body>
+</html>
